@@ -53,7 +53,15 @@ def load_module(name, path):
     """按文件路径加载 .py（文件名带连字符时 import 语句不可用）。"""
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    # ★ 必须先注册到 sys.modules 再 exec_module：
+    #   Python 3.13 的 @dataclass 解析字符串注解时要反查 cls.__module__，
+    #   不注册会报 AttributeError: 'NoneType' object has no attribute '__dict__'。
+    sys.modules[name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        sys.modules.pop(name, None)
+        raise
     return mod
 
 
@@ -132,6 +140,18 @@ def collect():
         if os.path.exists(p):
             d['doc_reg_counts'] += [
                 int(x) for x in re.findall(r'[★\s](\d+)\s*处注册', read(p))]
+
+    # ★ H 维度：SKILL.md 声明的闸门规则数 == guard/checker.py 实际规则数。
+    #   踩过的坑：v2.0 先写 9 条，后补 G10/G11 到 11 条，文档 5 处仍写 9。
+    #   文档里带数字就必须绑真源，否则「文档全绿」只是没人核对。
+    checker_path = os.path.join(SKILL_DIR, 'guard', 'checker.py')
+    if os.path.exists(checker_path):
+        d['actual_rule_count'] = len(
+            load_module('guard_checker', checker_path).RULES)
+    else:
+        d['actual_rule_count'] = None
+    d['doc_rule_counts'] = [
+        int(x) for x in re.findall(r'(\d+)\s*条\s*AST', d['skill_md'])]
 
     # 平台侧 8 处档位集合一致性（可选）
     d['platform_sets'] = None
@@ -308,6 +328,16 @@ def check(d):
     #   ★ 2026-11-17 实测：闸门报「18/18 全绿」其实是深拷贝抛异常被当成变红，
     #     以及「含警字兜底」抓到新形态后靠单独放行修（假绿）。
     #     这两条不固化成可重跑断言，下次照样踩。
+    # ---- H 维度：闸门规则数（文档声明 == 代码真源） ----
+    actual = d.get('actual_rule_count')
+    if actual is not None:
+        for n in d.get('doc_rule_counts', []):
+            if n != actual:
+                f.append('H1 ★规则数：文档写 %d 条 AST 规则，guard/checker.py 实际 %d 条'
+                         '（文档漂移——本 skill 自己的铁律 #17）' % (n, actual))
+        if not d.get('doc_rule_counts'):
+            f.append('H2 规则数：SKILL.md 没有声明 AST 规则条数，无法绑定真源')
+
     for name, tok in [
         ('判据补全到唯一真源 POLICE_WORD', 'POLICE_WORD'),
         ('漏网形态回归正例 MUST_EXCLUDE', 'MUST_EXCLUDE'),
@@ -355,6 +385,10 @@ INJECTIONS = [
     ('上线手册删掉补省二次实测坑',
      lambda x: x.__setitem__('handbook',
                              x['handbook'].replace('copy.deepcopy', 'json 往返')), 'G2'),
+    ('文档规则数被改成旧值 9',
+     lambda x: x.__setitem__('doc_rule_counts', [9]), 'H1'),
+    ('文档规则数声明被删',
+     lambda x: x.__setitem__('doc_rule_counts', []), 'H2'),
 ]
 
 
@@ -366,7 +400,7 @@ def selftest():
         for x in base:
             print('   ', x)
         return 1
-    print('基线：全绿（7 个维度无失败项）')
+    print('基线：全绿（A~H 维度无失败项）')
     print('注入自检：违规必须变红，恢复必须变绿\n')
     bad = 0
     tested = 0
@@ -433,13 +467,13 @@ def main():
           % len(d.get('_skipped_platform', [])))
     print('')
     print('【维度】A 结构 / B 引用 / C 档位 / D 注册 / E 平台集合 / '
-          'F 上线手册收口 / G 已有档案补数据')
+          'F 上线手册收口 / G 已有档案补数据 / H 规则数绑定')
     if f:
         print('【结论】★ 不通过（%d 项）' % len(f))
         for x in f:
             print('   -', x)
         return 1
-    print('【结论】全绿（7 个维度全部通过）')
+    print('【结论】全绿（A~H 共 8 个维度全部通过）')
     print('提示：python scripts/verify-skill-doc.py --selftest 跑注入自检')
     return 0
 

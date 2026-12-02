@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "daniuzhizhu"
-version = "2.0.0"
+version = "2.1.0"
 description = "全国 POI 抓取与验数闸门：把每一次「假绿」做成可执行断言"
 readme = "README.md"
 requires-python = ">=3.10"
