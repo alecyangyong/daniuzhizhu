@@ -1,0 +1,73 @@
+name: ci-ok
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[all]"
+          python -m pip install pytest ruff mypy
+
+      # ★ 各检查独立跑完，不在第一个失败处中断 —— 否则后面的盲区看不见。
+      - name: guard self-test
+        id: guard
+        continue-on-error: true
+        run: python -m guard.cli --self-test
+
+      - name: guard scan
+        id: scan
+        continue-on-error: true
+        run: python -m guard.cli --all
+
+      - name: pytest
+        id: pytest
+        continue-on-error: true
+        run: python -m pytest tests/
+
+      - name: ruff
+        id: ruff
+        continue-on-error: true
+        run: python -m ruff check guard tests
+
+      - name: mypy
+        id: mypy
+        continue-on-error: true
+        run: python -m mypy guard
+
+      # ★ 汇总闸门：if: always() 保证即使前面全红也执行，统一判定。
+      - name: ci-ok
+        if: always()
+        run: |
+          python - <<'PY'
+          import os, sys
+          results = {k: os.environ.get("STEP_" + k.upper(), "") for k in
+                     ("guard", "scan", "pytest", "ruff", "mypy")}
+          failed = [k for k, v in results.items() if v and v != "success"]
+          if failed:
+              print("ci-ok FAILED:", ", ".join(failed))
+              sys.exit(1)
+          print("ci-ok PASSED: all 5 gates green")
+          PY
+        env:
+          STEP_GUARD: ${{ steps.guard.outcome }}
+          STEP_SCAN: ${{ steps.scan.outcome }}
+          STEP_PYTEST: ${{ steps.pytest.outcome }}
+          STEP_RUFF: ${{ steps.ruff.outcome }}
+          STEP_MYPY: ${{ steps.mypy.outcome }}

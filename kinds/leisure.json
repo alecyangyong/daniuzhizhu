@@ -1,0 +1,35 @@
+{
+  "kind": "leisure",
+  "label": "娱乐场所档案",
+  "typeCol": "leisure_type",
+  "idCol": "leisure_subject",
+  "desc": "原 to-archive-csv.py 的硬编码 kind 之一，配置化后行为不变",
+  "filter": {
+    "field": "is_ktv",
+    "truthy": true
+  },
+  "subject": {
+    "field": "subject",
+    "fallback": "poi_name",
+    "strip_bracket_suffix": true
+  },
+  "field_map": {
+    "province": "province",
+    "city_name": "city_name",
+    "county_name": "county_name",
+    "type_col": "leisure_type",
+    "name": "poi_name",
+    "address": "address",
+    "tel": "tel",
+    "type_raw": "poi_type",
+    "lng": "lng",
+    "lat": "lat",
+    "poi_id": "poi_id"
+  },
+  "rules": "",
+  "col_style": "simple",
+  "name_head": "场所全称",
+  "type_head": "业态",
+  "platform": false,
+  "platform_note": "★ 该档已于 2026-11-06 拆分为 8 个细分档，平台里已下线"
+}

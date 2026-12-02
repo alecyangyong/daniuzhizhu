@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daniuzhizhu"
+version = "2.0.0"
+description = "全国 POI 抓取与验数闸门：把每一次「假绿」做成可执行断言"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "alecyangyong" }]
+# ★ 依赖分层（抄 Scrapling）：核心零重依赖，重型能力全放 extras。
+#   只做验数闸门/判据校验，不需要装 playwright / openpyxl。
+dependencies = []
+
+[project.optional-dependencies]
+excel = ["openpyxl>=3.1"]
+fetch = []            # 抓取脚本为 Node.js（无 npm 依赖），见 scripts/fetch/
+check = ["openpyxl>=3.1"]   # 验数闸门要读 Excel
+guard = []            # AST 架构闸门只用标准库
+all = ["openpyxl>=3.1"]
+
+[project.scripts]
+daniu-guard = "guard.cli:main"
+
+[tool.setuptools]
+packages = ["guard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["error::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true

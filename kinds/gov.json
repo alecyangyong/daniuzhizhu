@@ -1,0 +1,88 @@
+{
+  "kind": "gov",
+  "label": "党政机关档案",
+  "typeCol": "gov_level",
+  "idCol": "gov_subject",
+  "desc": "全国各级党政公职部门（国务院部委/省市县党政机关/检察法院/司法政法/工商税务/消防救援）。★ 不含公安系统 —— 公安已在「派出所档案」独立建档（2026-11-12 业主要示）。",
+  "desc_short": "全国党政公职部门 · 各级党政机关 · 检察法院司法政法",
+  "icon": "org",
+  "csv_path": "national-gov/gov.csv",
+  "dist_csv": "national-schools/national-districts.csv",
+  "in_dashboard": true,
+  "menu_after": "police",
+  "filter": null,
+  "subject": {
+    "field": "name",
+    "fallback": "name",
+    "strip_bracket_suffix": false
+  },
+  "name_strip_prefix": false,
+  "_note_name_strip": "不剥前缀：剥掉区县名会降低可检索性（搜「石景山区」命中不了）。name 与 subject 同为机构全称，与 police 档口径一致。",
+  "field_map": {
+    "province": "province",
+    "city_name": "city_name",
+    "county_name": "county_name",
+    "type_col": "gov_level",
+    "name": "name",
+    "address": "address",
+    "tel": "tel",
+    "type_raw": "type",
+    "lng": "lng",
+    "lat": "lat",
+    "poi_id": "poi_id"
+  },
+  "rules": "gov_rules",
+  "extra_cols": [
+    "gov_type",
+    "typecode",
+    "gov_category"
+  ],
+  "col_style": "custom",
+  "col_style_note": "custom = 用 columns 数组生成完整列定义（多列/需特殊渲染时用）；simple = 用平台内置 simpleArchiveCol 工厂（标准 7 列：省/市/县/业态/名称/地址/电话）",
+  "columns": [
+    {
+      "key": "province",
+      "title": "省",
+      "nowrap": true
+    },
+    {
+      "key": "city_name",
+      "title": "市",
+      "nowrap": true
+    },
+    {
+      "key": "county_name",
+      "title": "县",
+      "nowrap": true
+    },
+    {
+      "key": "gov_level",
+      "title": "行政层级",
+      "nowrap": true,
+      "tag": true
+    },
+    {
+      "key": "name",
+      "title": "机构名称"
+    },
+    {
+      "key": "gov_type",
+      "title": "机构性质",
+      "ellip": true
+    },
+    {
+      "key": "address",
+      "title": "详细地址"
+    },
+    {
+      "key": "tel",
+      "title": "联系电话",
+      "mono": true
+    }
+  ],
+  "platform": true,
+  "typeLabel": "行政层级",
+  "nameCol": "name",
+  "rankCol": "",
+  "rankLabel": ""
+}
