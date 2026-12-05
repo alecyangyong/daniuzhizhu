@@ -46,7 +46,11 @@ PLATFORM_PROJECT = os.environ.get(
 
 def read(p):
     with io.open(p, encoding='utf-8', newline='') as f:
-        return f.read()
+        s = f.read()
+    # ★ 行尾归一化：Windows 下 Python 写文件会产生 CRLF，
+    #   而本脚本所有正则都按 \n 写。不归一化会导致 frontmatter 匹配失败 →
+    #   A1/A2/A3 全红，却看不出文件其实没问题（2026-12-05 实测踩到）。
+    return s.replace('\r\n', '\n').replace('\r', '\n')
 
 
 def load_module(name, path):
@@ -159,6 +163,31 @@ def collect():
         reg = load_module('reg_platform',
                           os.path.join(SCRIPTS_DIR, 'register-archive-kind.py'))
         d['platform_sets'] = reg._collect_kinds(PLATFORM_PROJECT)
+
+    # ★ I 维度：证据纪律（统计显著性 / estimated-measured / 可复现 / CI /
+    #   对抗测试 / 执行报告 / 数据落点）—— 来自 2026-12-05 headroom 评估。
+    ev_path = os.path.join(REFS_DIR, '证据纪律-统计与可复现.md')
+    d['evidence_md'] = read(ev_path) if os.path.exists(ev_path) else ''
+    ci_path = os.path.join(SKILL_DIR, '.github', 'workflows', 'ci.yml')
+    d['ci_yml'] = read(ci_path) if os.path.exists(ci_path) else ''
+    pol_path = os.path.join(SKILL_DIR, 'AI_POLICY.md')
+    d['ai_policy'] = read(pol_path) if os.path.exists(pol_path) else ''
+    checker_path = os.path.join(SKILL_DIR, 'guard', 'checker.py')
+    d['checker_src'] = read(checker_path) if os.path.exists(checker_path) else ''
+    # I9 自证：临时样本走同一个 read()，CRLF 必须被吃掉
+    import tempfile
+    with tempfile.NamedTemporaryFile('wb', delete=False) as tf:
+        tf.write(b'---\r\nname: eol-test\r\nversion: 0\r\n---\r\n')
+        tmp = tf.name
+    try:
+        d['_eol_ok'] = '\r' not in read(tmp) and 'name: eol-test' in read(tmp)
+    finally:
+        os.unlink(tmp)
+    d['test_files'] = []
+    tests_dir = os.path.join(SKILL_DIR, 'tests')
+    if os.path.isdir(tests_dir):
+        d['test_files'] = [x for x in os.listdir(tests_dir)
+                           if x.startswith('test_') and x.endswith('.py')]
     return d
 
 
@@ -349,6 +378,79 @@ def check(d):
     ]:
         if tok not in hb:
             f.append('G2 ★上线手册缺「%s」→ 找不到 %s' % (name, tok))
+
+    # ---- I 维度：证据纪律（7 条，来自 headroom 评估） ----
+    ev = d.get('evidence_md', '')
+    ci = d.get('ci_yml', '')
+
+    # I1 统计显著性三件套
+    for tok in ('置信区间', 'N=100', '无显著差异'):
+        if tok not in ev:
+            f.append('I1 ★证据：统计显著性缺「%s」（噪声会被说成提升）' % tok)
+
+    # I2 estimated / measured 分开
+    for tok in ('estimated', 'measured', 'holdout', '反事实'):
+        if tok not in ev:
+            f.append('I2 ★证据：estimated/measured 缺「%s」（估算会被标成实测）' % tok)
+
+    # I3 可复现（seed + 脚本引用真实存在）
+    if '--seed' not in ev or '可复现' not in ev:
+        f.append('I3 ★证据：缺 seed 或「可复现」声明（文档数字没绑脚本）')
+    for script in re.findall(r'--seed[^\n`]*?\b([\w.-]+\.(?:py|js))', ev):
+        if not os.path.exists(os.path.join(SCRIPTS_DIR, script)) and \
+           not os.path.exists(os.path.join(SKILL_DIR, script)):
+            f.append('I3 ★证据：seed 引用的脚本 %s 不存在' % script)
+
+    # I4 CI 真跑 + action pin hash
+    if ci.count('continue-on-error: true') < 3:
+        f.append('I4 ★CI：continue-on-error 少于 3 处（会在第一个失败处中断）')
+    if 'if: always()' not in ci:
+        f.append('I4 ★CI：缺汇总闸门 if: always()')
+    uses_lines = [ln.strip() for ln in ci.splitlines() if re.search(r'\buses:', ln)]
+    for ln in uses_lines:
+        m = re.search(r'uses:\s*(\S+)@(\S+)', ln)
+        if not m:
+            continue
+        ref = m.group(2).split('#')[0].strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', ref):
+            f.append('I4 ★CI：action 未钉 commit hash（供应链风险）→ %s' % ln)
+
+    # I5 测试规模 + 对抗样本
+    if len(d.get('test_files', [])) < 2:
+        f.append('I5 ★测试：test_*.py 少于 2 个')
+    for tok in ('对抗测试', '最坏情况'):
+        if tok not in ev:
+            f.append('I5 ★测试：证据纪律缺「%s」（只有 happy path）' % tok)
+    src = d.get('checker_src', '')
+    if src and 'BAD_SAMPLE' not in src:
+        f.append('I5 ★测试：checker.py 缺 BAD_SAMPLE 反向自测')
+
+    # I6 报告实际执行的策略
+    for tok in ('实际执行的策略', 'fallback'):
+        if tok not in ev:
+            f.append('I6 ★证据：缺「%s」（报告的是检测策略而非实际策略）' % tok)
+
+    # I7 数据落点
+    for tok in ('数据落点', '私报通道', '敏感目录'):
+        if tok not in ev:
+            f.append('I7 ★证据：安全策略缺「%s」' % tok)
+    if '假绿' not in d.get('ai_policy', ''):
+        f.append('I7 ★证据：AI_POLICY.md 未声明假绿边界')
+
+    # I8 自洽：SKILL.md 里写死的 references 份数必须等于实际份数
+    #   ★ 这次落地时自己踩到：新增证据纪律篇后文档仍写「6 份」，全绿放过。
+    #   文档数字必须绑真源 —— 这也是当初 H 维度存在的原因。
+    # 用「（N 份」宽松匹配，兼容后面带「，含XX篇」的说明文字
+    m_ref = re.search(r'references/\s*历史踩坑与上线手册（(\d+)\s*份', d['skill_md'])
+    if m_ref and int(m_ref.group(1)) != len(d['ref_files']):
+        f.append('I8 ★自洽：SKILL.md 写 references %s 份，实际 %d 份'
+                 % (m_ref.group(1), len(d['ref_files'])))
+
+    # I9 行尾归一化自证：read() 必须把 CRLF 变成 LF，否则 frontmatter 正则失效。
+    #   ★ 2026-12-05 实测：Python 写文件产生 CRLF → A1/A2/A3 全红但文件本身没问题。
+    #   这条断言直接喂 CRLF 样本，证明归一化真生效（不是靠"应该没问题"）。
+    if not d.get('_eol_ok', False):
+        f.append('I9 ★自洽：read() 未归一化 CRLF（Windows 写入会假红）')
     return f
 
 
@@ -389,6 +491,27 @@ INJECTIONS = [
      lambda x: x.__setitem__('doc_rule_counts', [9]), 'H1'),
     ('文档规则数声明被删',
      lambda x: x.__setitem__('doc_rule_counts', []), 'H2'),
+    # ---- I 维度：证据纪律 7 类注入 ----
+    ('删掉统计显著性置信区间',
+     lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('置信区间', '误差范围')), 'I1'),
+    ('删掉 holdout 对照',
+     lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('holdout', '对照组缺省')), 'I2'),
+    ('seed 声明被改成随机',
+     lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('--seed', '--random')), 'I3'),
+    ('CI action 回退到可变 tag',
+     lambda x: x.__setitem__('ci_yml', x['ci_yml'].replace(
+         'actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a', 'actions/checkout@v4')), 'I4'),
+    ('删掉对抗测试声明',
+     lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('对抗测试', '常规校验')), 'I5'),
+    ('删掉实际执行策略声明',
+     lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('实际执行的策略', '检测策略')), 'I6'),
+    ('删掉数据落点声明',
+     lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('数据落点', '数据处理')), 'I7'),
+    ('references 份数写回旧值',
+     lambda x: x.__setitem__('skill_md', re.sub(
+         r'(references/\s*历史踩坑与上线手册（)\d+(\s*份)', r'\g<1>6\g<2>', x['skill_md'])), 'I8'),
+    ('行尾归一化失效',
+     lambda x: x.__setitem__('_eol_ok', False), 'I9'),
 ]
 
 
@@ -400,7 +523,7 @@ def selftest():
         for x in base:
             print('   ', x)
         return 1
-    print('基线：全绿（A~H 维度无失败项）')
+    print('基线：全绿（A~I 维度无失败项）')
     print('注入自检：违规必须变红，恢复必须变绿\n')
     bad = 0
     tested = 0
@@ -467,13 +590,14 @@ def main():
           % len(d.get('_skipped_platform', [])))
     print('')
     print('【维度】A 结构 / B 引用 / C 档位 / D 注册 / E 平台集合 / '
-          'F 上线手册收口 / G 已有档案补数据 / H 规则数绑定')
+          'F 上线手册收口 / G 已有档案补数据 / H 规则数绑定 / '
+          'I 证据纪律（统计/可复现/CI/测试/安全）')
     if f:
         print('【结论】★ 不通过（%d 项）' % len(f))
         for x in f:
             print('   -', x)
         return 1
-    print('【结论】全绿（A~H 共 8 个维度全部通过）')
+    print('【结论】全绿（A~I 共 9 个维度全部通过）')
     print('提示：python scripts/verify-skill-doc.py --selftest 跑注入自检')
     return 0
 

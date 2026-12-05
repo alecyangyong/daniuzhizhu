@@ -14,8 +14,9 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.10", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # ★ 供应链防护：action 钉到 commit hash，不用可变 tag（I4 维度强制）
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
+      - uses: actions/setup-python@5043d30437de73e5e7500b5c41676e0c30aa54f2 # v5
         with:
           python-version: ${{ matrix.python-version }}
 

@@ -5,7 +5,7 @@ description: "全国 POI 批量抓取 + 验数闸门。当需要从高德抓取�
 description_zh: "大牛助手：高德 POI 抓取 + 架构闸门（假绿防护）。产出结构化名录并自动验数，任何静默丢行/字段错位/判据漂移都会让闸门变红。"
 description_en: "POI harvesting with architecture gates: 11 AST rules + 10 data dimensions, each with reverse self-tests proving it can catch the original bug."
 category: data
-version: 2.1.0
+version: 2.2.0
 agent_created: true
 ---
 
@@ -100,6 +100,27 @@ ok = g.finish()
 名称一致性 / 空值数 / 字段完整度 / 文档数字绑定 / 注入自检。
 
 `excel_row_budget(n)` 会按含表头算：1,048,576 → 每片 1,048,575 条、2 片。
+
+### 证据纪律闸门 —— I 维度（7 条，2026-12-05 新增）
+
+> 来源：评估 headroomlabs-ai/headroom 提炼。AST 闸门管代码，I 维度管**报告怎么写、数字从哪来、CI 真不真跑、数据落在哪**。详见 [`references/证据纪律-统计与可复现.md`](references/证据纪律-统计与可复现.md)。
+
+```bash
+python scripts/verify-skill-doc.py            # A~I 共 9 维全量
+python scripts/verify-skill-doc.py --selftest # 25 类注入自检（原 16 + I 维度 9）
+```
+
+| 维度 | 管什么 | 抓什么假绿 |
+|---|---|---|
+| I1 | 统计显著性 | N=100 时 ±0.03 被说成「提升」 |
+| I2 | estimated / measured | 反事实估算被标成实测 |
+| I3 | 可复现 | 文档数字没绑 seed 脚本 |
+| I4 | CI | 第一个失败处中断、action 用可变 tag |
+| I5 | 测试 | 只有 happy path、规则没反向自测 |
+| I6 | 执行报告 | 报告检测策略而非**实际执行的策略** |
+| I7 | 安全策略 | 不写数据落点、私报通道 |
+
+★ **落地时 I4 当场抓到本 skill 自己的 CI 用 `actions/checkout@v4` 可变标签**，已改成 40 位 commit hash pin。这是闸门抓到自身问题的实证。
 
 ### 注入自检（新增流程）
 
@@ -435,7 +456,7 @@ daniuzhizhu/
 ├── tests/                      ★ 闸门自测（BAD 必红 / GOOD 必绿）
 ├── kinds/                      档位配置 + 判据真源 gov_rules.py
 ├── scripts/                    抓取/归类/出表/验数/上线（39 个）
-├── references/                 历史踩坑与上线手册（6 份）
+├── references/                 历史踩坑与上线手册（8 份，含证据纪律篇）
 ├── pyproject.toml              依赖分层
 └── .github/workflows/ci.yml    汇总闸门（continue-on-error + always()）
 ```
@@ -468,6 +489,14 @@ daniuzhizhu/
 
 ## 修订记录
 
+- **v2.2.0（2026-12-05）**
+  - ★ 新增 I 维度「证据纪律」（7 条）：统计显著性 / estimated·measured / 可复现 seed /
+    CI 真跑+action pin hash / 对抗测试 / 报告实际执行策略 / 数据落点；
+    来自 headroomlabs-ai/headroom 评估中值得抄的三处工程纪律
+  - ★ 文档闸门 A~H 8 维 → **A~I 9 维**，注入自检 16 类 → **25 类**（I1~I7 + I8 自洽 + I9 行尾归一化）
+  - ★ I4 当场抓到本 skill CI 用 `actions/checkout@v4` 可变标签，已改 40 位 hash pin
+  - ★ I8/I9 固化落地时自己踩到的两个坑：references 份数漂移、CRLF 导致 frontmatter 假红
+  - ★ 新增 `references/证据纪律-统计与可复现.md`
 - **v2.1.0（2026-12-02）**
   - ★ 恢复 v1.1 六步实操全文（命令/参数/大类码/产出字段/性能实测/完整排障/已知限制），
     此前 v2.0 误压缩为铁律摘要，agent 只读 SKILL.md 时找不到操作细节
