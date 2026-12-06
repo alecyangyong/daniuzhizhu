@@ -530,12 +530,20 @@ def check(d):
         'pyproject.toml': d.get('pyproject_version'),
         'guard/__init__.py': d.get('init_version'),
     }
+    # J1 · 读取失败：任一处读不到版本号就点名（这一维无法绑定自洽）
     for src_name, v in versions.items():
         if not v:
             f.append('J1 ★版本：%s 里读不到版本号（无法绑定自洽）' % src_name)
-    if all(versions.values()) and len(set(versions.values())) > 1:
+    # J2 · 值冲突：只对「读到的子集」判不相等。
+    #   ★ 2026-12-06 实测盲区：原来写成 all(versions.values()) and ...，
+    #     一处缺失就短路 → 另两处的漂移不报（实测 SKILL.md=2.2.2 /
+    #     pyproject=2.1.0 / __init__=None 只报 J1，pyproject 落后完全没提）。
+    #     闸门仍会红，不是假绿，但错误信息误导：有人只补缺失那处，漂移留在线上。
+    #   ⇒ 「读取失败」与「值冲突」是两类错，必须各自独立报出，不得互相短路。
+    present = {k: v for k, v in versions.items() if v}
+    if len(set(present.values())) > 1:
         f.append('J2 ★版本：版本号漂移 → %s'
-                 % ', '.join('%s=%s' % (k, v) for k, v in sorted(versions.items())))
+                 % ', '.join('%s=%s' % (k, v) for k, v in sorted(present.items())))
     return f
 
 
@@ -613,6 +621,12 @@ INJECTIONS = [
      lambda x: x.__setitem__('pyproject_version', '0.0.1'), 'J2'),
     ('guard/__init__ 版本号被删',
      lambda x: x.__setitem__('init_version', None), 'J1'),
+    # ★ 盲区回归（2026-12-06）：一处缺失 + 另两处不等，J1 与 J2 必须同时报。
+    #   旧判据 all() and ... 会短路 → 只报 J1，pyproject 落后完全不提。
+    #   用元组 expect 强制 AND 判定：少报任何一个都算失败。
+    ('缺失一处时漂移仍须报出',
+     lambda x: (x.__setitem__('init_version', None),
+                x.__setitem__('pyproject_version', '2.1.0')), ('J1', 'J2')),
 ]
 
 
@@ -637,13 +651,20 @@ def selftest():
         d2 = copy.deepcopy(d)
         mutate(d2)
         f = check(d2)
-        hit = any(x.startswith(expect) for x in f)
+        # expect 可以是单标签 'J2'，也可以是元组 ('J1', 'J2')。
+        # ★ 元组语义 = 全部命中才算通过（AND，不是 OR）。
+        #   2026-12-06 实测：J1/J2 曾因 all() 短路互相掩盖，只有 AND 判定
+        #   才能证明「两类错各自独立报出」；用 OR 或单标签等于没验证。
+        expects = (expect,) if isinstance(expect, str) else tuple(expect)
+        missed = [e for e in expects if not any(x.startswith(e) for x in f)]
+        hit = not missed
         if not hit:
             bad += 1
-            print('  ✗ %-26s 期望 %s 变红，实际 %s'
-                  % (name, expect, f if f else '仍全绿（假绿！）'))
+            print('  ✗ %-26s 期望 %s 全部变红，未命中 %s，实际 %s'
+                  % (name, '/'.join(expects), '/'.join(missed),
+                     f if f else '仍全绿（假绿！）'))
         else:
-            print('  ✓ %-26s → %s 变红' % (name, expect))
+            print('  ✓ %-26s → %s 变红' % (name, '/'.join(expects)))
         # 恢复：原始 d 再跑一次必须全绿（注入只改内存副本）
         if check(d):
             bad += 1

@@ -5,7 +5,7 @@ description: "全国 POI 批量抓取 + 验数闸门。当需要从高德抓取�
 description_zh: "大牛助手：高德 POI 抓取 + 架构闸门（假绿防护）。产出结构化名录并自动验数，任何静默丢行/字段错位/判据漂移都会让闸门变红。"
 description_en: "POI harvesting with architecture gates: 11 AST rules + 10 data dimensions, each with reverse self-tests proving it can catch the original bug."
 category: data
-version: 2.2.2
+version: 2.2.3
 agent_created: true
 ---
 
@@ -107,7 +107,7 @@ ok = g.finish()
 
 ```bash
 python scripts/verify-skill-doc.py            # A~J 共 10 维全量
-python scripts/verify-skill-doc.py --selftest # 30 类注入自检（原 25 + I4 4 类 + J 维 2）
+python scripts/verify-skill-doc.py --selftest # 31 类注入自检（原 25 + I4 4 类 + J 维 3）
 ```
 
 | 维度 | 管什么 | 抓什么假绿 |
@@ -496,6 +496,18 @@ daniuzhizhu/
 
 ## 修订记录
 
+- **v2.2.3（2026-12-06）** —— 修 J2 盲区：两类错不得互相短路
+  - ★ **J2 判据去掉 `all()` 短路**：原来写 `all(versions.values()) and len(set(...)) > 1`，
+    只要有一处版本号缺失就短路 → **另两处的漂移不报**。
+    实测 SKILL.md=2.2.2 / pyproject=2.1.0 / `__init__`=None 只报 J1，
+    pyproject 落后完全没提。改成对「读到的子集」判不相等 → J1 与 J2 各自独立报出。
+    **闸门本来不会假绿（J1 仍红），但错误信息误导**：有人只补缺失那处，漂移留在线上。
+  - ★ **`selftest` 支持元组 `expect`，语义为 AND**：新用例「缺失一处时漂移仍须报出」
+    期望 `('J1','J2')` 同时命中 —— 单标签或 OR 判定等于没验证「互不掩盖」。
+    **已证伪**：把判据临时回退成旧版，该用例失败（未命中 J2，30/31，exit 1）。
+  - 注入自检 30 → **31 类**；铁律：「读取失败」与「值冲突」是两类错，
+    断言必须各自独立报出，不得互相短路。
+
 - **v2.2.2（2026-12-06）** —— 推 4 轮才挖到底的 Windows-only CI 红
   - ★ **汇总闸门与 shell 解耦**：`ci-ok` 步原来内联 bash heredoc（`python - <<'PY'`），
     而 Windows runner 默认 shell 是 `pwsh`，heredoc 解析失败 → exit 1。
@@ -510,7 +522,7 @@ daniuzhizhu/
   - ★ **注入自检必须从内存副本注入**：I4d 第一版直接 `read(p)` 读磁盘，
     注入 `checker_src` 根本改不到 = 假自检；改成 `d['utf8_scripts']` 后才真能变红
   - I4 扩到 4 类断言：action pin hash / pip 钉版本 / 禁 heredoc + 必须调 ci-ok.py /
-    打印中文的脚本必须调 `_force_utf8_stdout()`；注入自检 29 → **30 类**
+    打印中文的脚本必须调 `_force_utf8_stdout()`；注入自检 29 → **31 类**
   - 验收：GitHub Actions **9/9 全绿**（macOS/Ubuntu/Windows × 3.10/3.12/3.13）
 
 - **v2.2.1（2026-12-06）**
@@ -522,7 +534,7 @@ daniuzhizhu/
   - ★ **I4 扩 pip 钉版本断言**：action 钉 hash、pip 没钉 = 漏一维；已加断言 + 注入自检
   - ★ **新增 J 维「版本号自洽」**：SKILL.md / pyproject.toml / `guard/__init__.py` 三处必须相等
     （实测三处漂移成 2.2.0 / 2.1.0 / 2.1.0，而 A~I 没有任何一维管版本号）
-  - 文档闸门 A~I 9 维 → **A~J 10 维**，注入自检 25 类 → **30 类**
+  - 文档闸门 A~I 9 维 → **A~J 10 维**，注入自检 25 类 → **31 类**
   - ★ **修 Windows job 全红**：`ci-ok` 汇总步原用 bash heredoc，Windows runner
     默认 shell 是 pwsh → 解析失败 → 3 个 Windows job 全红，而 5 个 gate 的
     `conclusion` 因 `continue-on-error` 全是 success，看着像「全绿但 CI 红」。

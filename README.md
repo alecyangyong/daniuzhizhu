@@ -41,7 +41,7 @@ python -m pytest tests/
 # 扫描全部脚本
 python -m guard.cli --all
 
-# 文档一致性闸门（A~J 10 维 + 30 类注入自检）
+# 文档一致性闸门（A~J 10 维 + 31 类注入自检）
 python scripts/verify-skill-doc.py
 python scripts/verify-skill-doc.py --selftest
 ```
