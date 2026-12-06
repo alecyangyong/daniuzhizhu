@@ -31,6 +31,21 @@ def main() -> int:
         v = results[k] or "skipped"
         print("  %-8s %s" % (k, v))
 
+    # ★ 诊断盲区（2026-12-06 实测）：ci-ok 失败时 GitHub API 只给
+    #   「Process completed with exit code 1」，看不出哪个 gate 红。
+    #   用 workflow command 打成 annotation，API 侧可读。
+    #   ★ 汇总闸门不能只报「我红了」，必须点名是谁红 —— 否则等于没汇总。
+    def _annotate(level: str, msg: str) -> None:
+        print("::%s::%s" % (level, msg))
+
+    if skipped:
+        _annotate("error", "ci-ok: 以下 gate 未执行（outcome 为空）→ %s"
+                  % ", ".join(skipped))
+    for k in failed:
+        _annotate("error", "ci-ok: gate '%s' outcome=%s" % (k, results[k]))
+    if not skipped and not failed:
+        _annotate("notice", "ci-ok: all %d gates green" % len(GATES))
+
     if skipped:
         print("ci-ok FAILED: 以下 gate 未执行（outcome 为空）→ %s"
               % ", ".join(skipped))
