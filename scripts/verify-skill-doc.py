@@ -443,6 +443,16 @@ def check(d):
             if re.search(r'(?<![\w.-])%s(?![\w.-])(?!\s*==)' % tool, s):
                 f.append('I4 ★CI：pip install 未钉 %s 版本（工具升级会改判据）→ %s'
                          % (tool, s))
+    # ★ I4c 判据不许依赖 shell（2026-12-06 实测）：
+    #   ci-ok 汇总步原用 bash heredoc（python - <<'PY'），Windows runner
+    #   默认 shell 是 pwsh → 解析失败 → 3 个 Windows job 全红，
+    #   而 5 个 gate 的 conclusion 因 continue-on-error 全是 success。
+    #   判据必须放 .py 文件，任何 shell 都能跑。
+    if re.search(r"<<\s*['\"]?\w+", ci):
+        f.append('I4 ★CI：ci.yml 出现 shell heredoc（Windows runner 用 pwsh 会解析失败）'
+                 '→ 判据挪进 scripts/ci-ok.py')
+    if 'scripts/ci-ok.py' not in ci:
+        f.append('I4 ★CI：汇总闸门未调用 scripts/ci-ok.py（判据须与 shell 解耦）')
 
     # I5 测试规模 + 对抗样本
     if len(d.get('test_files', [])) < 2:
@@ -548,6 +558,10 @@ INJECTIONS = [
     ('pip 工具退回浮动版本',
      lambda x: x.__setitem__('ci_yml', x['ci_yml'].replace(
          'ruff==0.17.6', 'ruff').replace('mypy==2.4.1', 'mypy')), 'I4'),
+    ('汇总闸门退回 heredoc',
+     lambda x: x.__setitem__('ci_yml', x['ci_yml'].replace(
+         'run: python scripts/ci-ok.py',
+         "run: |\n          python - <<'PY'\n          print('x')\n          PY")), 'I4'),
     ('删掉对抗测试声明',
      lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('对抗测试', '常规校验')), 'I5'),
     ('删掉实际执行策略声明',

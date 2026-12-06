@@ -107,7 +107,7 @@ ok = g.finish()
 
 ```bash
 python scripts/verify-skill-doc.py            # A~J 共 10 维全量
-python scripts/verify-skill-doc.py --selftest # 28 类注入自检（原 25 + I4 pip + J 维 2）
+python scripts/verify-skill-doc.py --selftest # 29 类注入自检（原 25 + I4 3 类 + J 维 2）
 ```
 
 | 维度 | 管什么 | 抓什么假绿 |
@@ -505,7 +505,11 @@ daniuzhizhu/
   - ★ **I4 扩 pip 钉版本断言**：action 钉 hash、pip 没钉 = 漏一维；已加断言 + 注入自检
   - ★ **新增 J 维「版本号自洽」**：SKILL.md / pyproject.toml / `guard/__init__.py` 三处必须相等
     （实测三处漂移成 2.2.0 / 2.1.0 / 2.1.0，而 A~I 没有任何一维管版本号）
-  - 文档闸门 A~I 9 维 → **A~J 10 维**，注入自检 25 类 → **28 类**
+  - 文档闸门 A~I 9 维 → **A~J 10 维**，注入自检 25 类 → **29 类**
+  - ★ **修 Windows job 全红**：`ci-ok` 汇总步原用 bash heredoc，Windows runner
+    默认 shell 是 pwsh → 解析失败 → 3 个 Windows job 全红，而 5 个 gate 的
+    `conclusion` 因 `continue-on-error` 全是 success，看着像「全绿但 CI 红」。
+    判据挪进 `scripts/ci-ok.py`，与 shell 解耦；I4 加「禁 heredoc + 必须调 ci-ok.py」断言
   - 新增铁律 #20：CI 工具必须钉版本，lint 规则集必须显式写进配置
 - **v2.2.0（2026-12-05）**
   - ★ 新增 I 维度「证据纪律」（7 条）：统计显著性 / estimated·measured / 可复现 seed /

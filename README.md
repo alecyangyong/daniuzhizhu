@@ -41,7 +41,7 @@ python -m pytest tests/
 # 扫描全部脚本
 python -m guard.cli --all
 
-# 文档一致性闸门（A~J 10 维 + 28 类注入自检）
+# 文档一致性闸门（A~J 10 维 + 29 类注入自检）
 python scripts/verify-skill-doc.py
 python scripts/verify-skill-doc.py --selftest
 ```
@@ -120,6 +120,7 @@ assert g.finish()
 | 9 | CI 装浮动版本 ruff/mypy → ruff 0.17.6 默认 select 变宽，凭空 41 条错误，CI 三次全红而本地全绿 | pyproject 显式锁 `[tool.ruff.lint] select`；CI 钉 `pytest==9.2.0 ruff==0.17.6 mypy==2.4.1`；I4 加 pip 钉版本断言 | 注入「pip 退回浮动版本」→ I4 变红 |
 | 10 | `RULES` 往函数对象挂 `BAD_SAMPLE/WHY` → mypy 2.x 报 34 条 attr-defined | 改 `Rule` dataclass 显式字段 | mypy 归零，11/11 自测仍通过 |
 | 11 | SKILL.md 写 2.2.0、pyproject 与 `guard/__init__` 仍 2.1.0，A~I 无一维管版本号 | 新增 J 维「版本号三处自洽」 | 注入 pyproject 版本 → J2 变红 |
+| 12 | `ci-ok` 汇总步用 bash heredoc，Windows runner 默认 shell 是 pwsh → 解析失败 → 3 个 Windows job 全红，而 5 个 gate 的 `conclusion` 因 `continue-on-error` 全是 success | 判据挪进 `scripts/ci-ok.py`，与 shell 解耦；I4 加「禁 heredoc + 必须调 ci-ok.py」断言 | 注入 heredoc → I4 变红；`ci-ok.py` 三场景本地验过 |
 
 ## 合规边界
 

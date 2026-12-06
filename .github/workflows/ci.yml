@@ -55,19 +55,14 @@ jobs:
         run: python -m mypy guard
 
       # ★ 汇总闸门：if: always() 保证即使前面全红也执行，统一判定。
+      #   ★ 判据放 scripts/ci-ok.py，不内联 heredoc（2026-12-06 实测）：
+      #     Windows runner 默认 shell 是 pwsh，bash heredoc 语法解析失败 →
+      #     ci-ok 步 exit 1 → 3 个 Windows job 全红，而 5 个 gate 的
+      #     conclusion 因 continue-on-error 全是 success，看着像「全绿但 CI 红」。
+      #     判据不许依赖 shell。
       - name: ci-ok
         if: always()
-        run: |
-          python - <<'PY'
-          import os, sys
-          results = {k: os.environ.get("STEP_" + k.upper(), "") for k in
-                     ("guard", "scan", "pytest", "ruff", "mypy")}
-          failed = [k for k, v in results.items() if v and v != "success"]
-          if failed:
-              print("ci-ok FAILED:", ", ".join(failed))
-              sys.exit(1)
-          print("ci-ok PASSED: all 5 gates green")
-          PY
+        run: python scripts/ci-ok.py
         env:
           STEP_GUARD: ${{ steps.guard.outcome }}
           STEP_SCAN: ${{ steps.scan.outcome }}
