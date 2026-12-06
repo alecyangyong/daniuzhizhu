@@ -5,7 +5,7 @@ description: "全国 POI 批量抓取 + 验数闸门。当需要从高德抓取�
 description_zh: "大牛助手：高德 POI 抓取 + 架构闸门（假绿防护）。产出结构化名录并自动验数，任何静默丢行/字段错位/判据漂移都会让闸门变红。"
 description_en: "POI harvesting with architecture gates: 11 AST rules + 10 data dimensions, each with reverse self-tests proving it can catch the original bug."
 category: data
-version: 2.2.1
+version: 2.2.2
 agent_created: true
 ---
 
@@ -495,6 +495,23 @@ daniuzhizhu/
 新增断言必须自证能变红（注入 → 红 → 恢复 → 绿）。
 
 ## 修订记录
+
+- **v2.2.2（2026-12-06）** —— 推 4 轮才挖到底的 Windows-only CI 红
+  - ★ **汇总闸门与 shell 解耦**：`ci-ok` 步原来内联 bash heredoc（`python - <<'PY'`），
+    而 Windows runner 默认 shell 是 `pwsh`，heredoc 解析失败 → exit 1。
+    5 个 gate 的 `conclusion` 因 `continue-on-error` 全是 success，
+    看着像「全绿但 CI 红」→ 判据挪进 `scripts/ci-ok.py`
+  - ★ **打印中文的脚本强制 UTF-8 stdout**：Windows CI 的 stdout 是 cp1252，
+    `guard/cli.py` 打中文 → `UnicodeEncodeError` → 只有 `guard`/`scan` 两 gate 红，
+    而本地 Windows（GBK 控制台）是绿的 —— 只有 CI 红。三个脚本各加 `_force_utf8_stdout()`
+  - ★ **汇总闸门失败时打 `::error::` annotation**：API 对失败 step 只给
+    「Process completed with exit code 1」，看不出 5 个 gate 里谁红。
+    只报「我红了」等于没汇总
+  - ★ **注入自检必须从内存副本注入**：I4d 第一版直接 `read(p)` 读磁盘，
+    注入 `checker_src` 根本改不到 = 假自检；改成 `d['utf8_scripts']` 后才真能变红
+  - I4 扩到 4 类断言：action pin hash / pip 钉版本 / 禁 heredoc + 必须调 ci-ok.py /
+    打印中文的脚本必须调 `_force_utf8_stdout()`；注入自检 29 → **30 类**
+  - 验收：GitHub Actions **9/9 全绿**（macOS/Ubuntu/Windows × 3.10/3.12/3.13）
 
 - **v2.2.1（2026-12-06）**
   - ★ **修 CI 三次全红**：ruff 0.17.6 内置默认 select 变宽（UP/SIM/RUF/I 全进默认），
