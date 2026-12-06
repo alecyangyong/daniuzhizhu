@@ -5,7 +5,7 @@ description: "全国 POI 批量抓取 + 验数闸门。当需要从高德抓取�
 description_zh: "大牛助手：高德 POI 抓取 + 架构闸门（假绿防护）。产出结构化名录并自动验数，任何静默丢行/字段错位/判据漂移都会让闸门变红。"
 description_en: "POI harvesting with architecture gates: 11 AST rules + 10 data dimensions, each with reverse self-tests proving it can catch the original bug."
 category: data
-version: 2.2.0
+version: 2.2.1
 agent_created: true
 ---
 
@@ -106,8 +106,8 @@ ok = g.finish()
 > 来源：评估 headroomlabs-ai/headroom 提炼。AST 闸门管代码，I 维度管**报告怎么写、数字从哪来、CI 真不真跑、数据落在哪**。详见 [`references/证据纪律-统计与可复现.md`](references/证据纪律-统计与可复现.md)。
 
 ```bash
-python scripts/verify-skill-doc.py            # A~I 共 9 维全量
-python scripts/verify-skill-doc.py --selftest # 25 类注入自检（原 16 + I 维度 9）
+python scripts/verify-skill-doc.py            # A~J 共 10 维全量
+python scripts/verify-skill-doc.py --selftest # 28 类注入自检（原 25 + I4 pip + J 维 2）
 ```
 
 | 维度 | 管什么 | 抓什么假绿 |
@@ -115,12 +115,18 @@ python scripts/verify-skill-doc.py --selftest # 25 类注入自检（原 16 + I 
 | I1 | 统计显著性 | N=100 时 ±0.03 被说成「提升」 |
 | I2 | estimated / measured | 反事实估算被标成实测 |
 | I3 | 可复现 | 文档数字没绑 seed 脚本 |
-| I4 | CI | 第一个失败处中断、action 用可变 tag |
+| I4 | CI | 第一个失败处中断、action 用可变 tag、**pip 工具没钉版本** |
 | I5 | 测试 | 只有 happy path、规则没反向自测 |
 | I6 | 执行报告 | 报告检测策略而非**实际执行的策略** |
 | I7 | 安全策略 | 不写数据落点、私报通道 |
+| J1/J2 | 版本号自洽 | SKILL.md / pyproject / `guard/__init__` 三处版本号漂移 |
 
 ★ **落地时 I4 当场抓到本 skill 自己的 CI 用 `actions/checkout@v4` 可变标签**，已改成 40 位 commit hash pin。这是闸门抓到自身问题的实证。
+
+★ **2026-12-06 I4 二次抓到：action 钉了 hash，`pip install pytest ruff mypy` 却装浮动版本**
+→ ruff 0.17.6 默认 select 变宽，凭空多 41 条错误，CI 三次全红而本地闸门全绿。
+同一条供应链纪律，action 钉了 pip 没钉 = 漏了一维。已钉 `pytest==9.2.0 ruff==0.17.6 mypy==2.4.1`，
+并把 `[tool.ruff.lint] select = ["E4","E7","E9","F"]` 显式写进 pyproject —— 工具升级不许改判据。
 
 ### 注入自检（新增流程）
 
@@ -353,12 +359,13 @@ bash deploy/upload.sh --no-restart                 # 只传不重启
 17. 文档里带数字必须有断言把它和数据绑一起。
 18. 先用 2 县演练数据端到端跑通（含闸门与注入自检），再跑全量。
 19. 一键脚本串行、失败即停，半成品不许留在交付目录。
+20. **CI 里的工具必须钉版本，lint 规则集必须显式写进配置。** 工具升级会改判据 —— 不钉版本就等于判据漂移，且漂移方向是「本地全绿、CI 全红」。
 
 ### 合规
 
-20. 高德 POI 是**底稿源**，不是权威名录。对外发"官方名录"必须用主管部门数据覆盖。
-21. 明细数据（含电话 + 坐标）不适合默认挂公网；高德对再分发有条款约束。
-22. 坐标 **GCJ-02**，不是 WGS84；电话覆盖 20~50%；邮编拿不到。
+21. 高德 POI 是**底稿源**，不是权威名录。对外发"官方名录"必须用主管部门数据覆盖。
+22. 明细数据（含电话 + 坐标）不适合默认挂公网；高德对再分发有条款约束。
+23. 坐标 **GCJ-02**，不是 WGS84；电话覆盖 20~50%；邮编拿不到。
 
 ---
 
@@ -448,9 +455,9 @@ platform=JS&s=rsv3&logversion=2.0&key=<KEY>&sdkversion=2.3.5.13
 
 ```
 daniuzhizhu/
-├── SKILL.md                    ← 本文件（六步实操 + 22 条铁律 + 闸门说明）
+├── SKILL.md                    ← 本文件（六步实操 + 23 条铁律 + 闸门说明）
 ├── guard/                      ★ 架构闸门 + 数据闸门（本版核心）
-│   ├── checker.py               11 条 AST 规则 + 反向自测样本 + 豁免台账
+│   ├── checker.py               11 条 AST 规则（Rule dataclass）+ 反向自测样本 + 豁免台账
 │   ├── data_gate.py             10 维数据闸门 + 分片预算 + 读回校验
 │   └── cli.py                   闸门入口
 ├── tests/                      ★ 闸门自测（BAD 必红 / GOOD 必绿）
@@ -489,6 +496,17 @@ daniuzhizhu/
 
 ## 修订记录
 
+- **v2.2.1（2026-12-06）**
+  - ★ **修 CI 三次全红**：ruff 0.17.6 内置默认 select 变宽（UP/SIM/RUF/I 全进默认），
+    未锁规则集时凭空多 41 条错误 → `pyproject.toml` 显式写 `[tool.ruff.lint] select = ["E4","E7","E9","F"]`
+  - ★ **CI 工具钉版本**：`pip install pytest==9.2.0 ruff==0.17.6 mypy==2.4.1`（原来浮动版本）
+  - ★ **`RULES` 改 `Rule` dataclass**：原来往函数对象挂 `BAD_SAMPLE/GOOD_SAMPLE/WHY/SAMPLE_PATH`，
+    mypy 2.x 报 34 条 attr-defined → 改成显式字段后 mypy 归零
+  - ★ **I4 扩 pip 钉版本断言**：action 钉 hash、pip 没钉 = 漏一维；已加断言 + 注入自检
+  - ★ **新增 J 维「版本号自洽」**：SKILL.md / pyproject.toml / `guard/__init__.py` 三处必须相等
+    （实测三处漂移成 2.2.0 / 2.1.0 / 2.1.0，而 A~I 没有任何一维管版本号）
+  - 文档闸门 A~I 9 维 → **A~J 10 维**，注入自检 25 类 → **28 类**
+  - 新增铁律 #20：CI 工具必须钉版本，lint 规则集必须显式写进配置
 - **v2.2.0（2026-12-05）**
   - ★ 新增 I 维度「证据纪律」（7 条）：统计显著性 / estimated·measured / 可复现 seed /
     CI 真跑+action pin hash / 对抗测试 / 报告实际执行策略 / 数据落点；

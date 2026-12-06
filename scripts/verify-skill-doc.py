@@ -188,6 +188,22 @@ def collect():
     if os.path.isdir(tests_dir):
         d['test_files'] = [x for x in os.listdir(tests_dir)
                            if x.startswith('test_') and x.endswith('.py')]
+
+    # ★ J 维度：版本号三处必须相等（SKILL.md / pyproject.toml / guard/__init__.py）
+    #   2026-12-06 实测：SKILL.md 写 2.2.0，pyproject 与 __init__ 仍是 2.1.0，
+    #   而 A~I 没有任何一维管版本号 → 漂移无人发现。
+    pyproject_path = os.path.join(SKILL_DIR, 'pyproject.toml')
+    d['pyproject_version'] = None
+    if os.path.exists(pyproject_path):
+        m = re.search(r'^version\s*=\s*["\']([^"\']+)["\']',
+                      read(pyproject_path), re.M)
+        d['pyproject_version'] = m.group(1) if m else None
+    init_path = os.path.join(SKILL_DIR, 'guard', '__init__.py')
+    d['init_version'] = None
+    if os.path.exists(init_path):
+        m = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']',
+                      read(init_path), re.M)
+        d['init_version'] = m.group(1) if m else None
     return d
 
 
@@ -401,7 +417,7 @@ def check(d):
            not os.path.exists(os.path.join(SKILL_DIR, script)):
             f.append('I3 ★证据：seed 引用的脚本 %s 不存在' % script)
 
-    # I4 CI 真跑 + action pin hash
+    # I4 CI 真跑 + action pin hash + pip 工具钉版本
     if ci.count('continue-on-error: true') < 3:
         f.append('I4 ★CI：continue-on-error 少于 3 处（会在第一个失败处中断）')
     if 'if: always()' not in ci:
@@ -414,6 +430,19 @@ def check(d):
         ref = m.group(2).split('#')[0].strip()
         if not re.fullmatch(r'[0-9a-f]{40}', ref):
             f.append('I4 ★CI：action 未钉 commit hash（供应链风险）→ %s' % ln)
+    # ★ I4b pip 工具也必须钉版本（2026-12-06 实测踩到）：
+    #   action 钉了 hash，pip 却装浮动版本 → ruff 0.17.6 默认 select 变宽，
+    #   凭空多 41 条错误，CI 三次全红而本地闸门全绿。
+    #   同一条供应链纪律，action 钉了 pip 没钉 = 漏了一维。
+    for ln in ci.splitlines():
+        s = ln.strip()
+        if s.startswith('#') or 'pip install' not in s:
+            continue
+        for tool in ('pytest', 'ruff', 'mypy'):
+            # 匹配裸工具名（后面没有 ==），即未钉版本
+            if re.search(r'(?<![\w.-])%s(?![\w.-])(?!\s*==)' % tool, s):
+                f.append('I4 ★CI：pip install 未钉 %s 版本（工具升级会改判据）→ %s'
+                         % (tool, s))
 
     # I5 测试规模 + 对抗样本
     if len(d.get('test_files', [])) < 2:
@@ -451,6 +480,21 @@ def check(d):
     #   这条断言直接喂 CRLF 样本，证明归一化真生效（不是靠"应该没问题"）。
     if not d.get('_eol_ok', False):
         f.append('I9 ★自洽：read() 未归一化 CRLF（Windows 写入会假红）')
+
+    # ---- J 维度：版本号三处自洽 ----
+    #   SKILL.md frontmatter / pyproject.toml / guard/__init__.py 必须同一个版本。
+    #   判据写「三处相等」，不写死具体版本号 —— 发版只改一处就红，改齐就绿。
+    versions = {
+        'SKILL.md': d.get('version'),
+        'pyproject.toml': d.get('pyproject_version'),
+        'guard/__init__.py': d.get('init_version'),
+    }
+    for src_name, v in versions.items():
+        if not v:
+            f.append('J1 ★版本：%s 里读不到版本号（无法绑定自洽）' % src_name)
+    if all(versions.values()) and len(set(versions.values())) > 1:
+        f.append('J2 ★版本：版本号漂移 → %s'
+                 % ', '.join('%s=%s' % (k, v) for k, v in sorted(versions.items())))
     return f
 
 
@@ -501,6 +545,9 @@ INJECTIONS = [
     ('CI action 回退到可变 tag',
      lambda x: x.__setitem__('ci_yml', x['ci_yml'].replace(
          'actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a', 'actions/checkout@v4')), 'I4'),
+    ('pip 工具退回浮动版本',
+     lambda x: x.__setitem__('ci_yml', x['ci_yml'].replace(
+         'ruff==0.17.6', 'ruff').replace('mypy==2.4.1', 'mypy')), 'I4'),
     ('删掉对抗测试声明',
      lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('对抗测试', '常规校验')), 'I5'),
     ('删掉实际执行策略声明',
@@ -512,6 +559,11 @@ INJECTIONS = [
          r'(references/\s*历史踩坑与上线手册（)\d+(\s*份)', r'\g<1>6\g<2>', x['skill_md'])), 'I8'),
     ('行尾归一化失效',
      lambda x: x.__setitem__('_eol_ok', False), 'I9'),
+    # ---- J 维度：版本号自洽 ----
+    ('pyproject 版本号没跟上',
+     lambda x: x.__setitem__('pyproject_version', '0.0.1'), 'J2'),
+    ('guard/__init__ 版本号被删',
+     lambda x: x.__setitem__('init_version', None), 'J1'),
 ]
 
 
@@ -523,7 +575,7 @@ def selftest():
         for x in base:
             print('   ', x)
         return 1
-    print('基线：全绿（A~I 维度无失败项）')
+    print('基线：全绿（A~J 维度无失败项）')
     print('注入自检：违规必须变红，恢复必须变绿\n')
     bad = 0
     tested = 0
@@ -591,13 +643,13 @@ def main():
     print('')
     print('【维度】A 结构 / B 引用 / C 档位 / D 注册 / E 平台集合 / '
           'F 上线手册收口 / G 已有档案补数据 / H 规则数绑定 / '
-          'I 证据纪律（统计/可复现/CI/测试/安全）')
+          'I 证据纪律（统计/可复现/CI/测试/安全） / J 版本号自洽')
     if f:
         print('【结论】★ 不通过（%d 项）' % len(f))
         for x in f:
             print('   -', x)
         return 1
-    print('【结论】全绿（A~I 共 9 个维度全部通过）')
+    print('【结论】全绿（A~J 共 10 个维度全部通过）')
     print('提示：python scripts/verify-skill-doc.py --selftest 跑注入自检')
     return 0
 

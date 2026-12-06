@@ -41,15 +41,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.list_rules:
         print("架构闸门规则（%d 条）：" % len(RULES))
-        for name, rule in RULES:
-            print("  %-28s %s" % (name, getattr(rule, "WHY", "")))
+        for rule in RULES:
+            print("  %-28s %s" % (rule.name, rule.WHY))
         return 0
 
     if args.self_test or args.all:
         print("=== 规则反向自测（BAD 必须红 / GOOD 必须绿）===")
         fails = self_check()
-        for name, rule in RULES:
-            print("  [OK] %s" % name)
+        for rule in RULES:
+            print("  [OK] %s" % rule.name)
         if fails:
             print("\n[XX] 自测失败 %d 项：" % len(fails))
             for f in fails:

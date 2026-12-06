@@ -15,31 +15,30 @@ from guard.checker import RULES  # noqa: E402
 
 def _apply(rule, sample, path):
     """跑单条规则；JS 规则（带 SAMPLE_PATH）跳过 ast.parse，直接传文本"""
-    sample_path = getattr(rule, "SAMPLE_PATH", None)
-    if sample_path:
-        return rule(sample_path, None, sample)
+    if rule.SAMPLE_PATH:
+        return rule(rule.SAMPLE_PATH, ast.Module(body=[], type_ignores=[]), sample)
     return rule(path, ast.parse(sample), sample)
 
 
-@pytest.mark.parametrize("name,rule", RULES, ids=[n for n, _ in RULES])
-def test_rule_catches_original_mistake(name, rule):
+@pytest.mark.parametrize("rule", RULES, ids=[r.name for r in RULES])
+def test_rule_catches_original_mistake(rule):
     """注入原始错误代码 → 闸门必须变红"""
-    bad = getattr(rule, "BAD_SAMPLE", None)
-    assert bad is not None, "%s 没有 BAD_SAMPLE，无法自证能抓错" % name
+    bad = rule.BAD_SAMPLE
+    assert bad, "%s 没有 BAD_SAMPLE，无法自证能抓错" % rule.name
     findings = _apply(rule, bad, "<injected>")
     assert findings, (
         "%s 反向自测失败：注入原始错误代码后闸门仍是绿的（= 假绿）。\n"
-        "原始错误：%s\n原因：%s" % (name, bad, getattr(rule, "WHY", ""))
+        "原始错误：%s\n原因：%s" % (rule.name, bad, rule.WHY)
     )
 
 
-@pytest.mark.parametrize("name,rule", RULES, ids=[n for n, _ in RULES])
-def test_rule_does_not_flag_correct_code(name, rule):
+@pytest.mark.parametrize("rule", RULES, ids=[r.name for r in RULES])
+def test_rule_does_not_flag_correct_code(rule):
     """正确写法不能误报（否则闸门会被当噪音关掉）"""
-    good = getattr(rule, "GOOD_SAMPLE", None)
-    assert good is not None, "%s 没有 GOOD_SAMPLE" % name
+    good = rule.GOOD_SAMPLE
+    assert good, "%s 没有 GOOD_SAMPLE" % rule.name
     findings = _apply(rule, good, "<correct>")
-    assert not findings, "%s 误报正确代码：%s" % (name, findings)
+    assert not findings, "%s 误报正确代码：%s" % (rule.name, findings)
 
 
 def test_rule_count_floor():
@@ -49,8 +48,8 @@ def test_rule_count_floor():
 
 def test_every_rule_has_why():
     """每条规则必须写清楚为什么存在，便于审核"""
-    for name, rule in RULES:
-        assert getattr(rule, "WHY", ""), "%s 没写 WHY" % name
+    for rule in RULES:
+        assert rule.WHY, "%s 没写 WHY" % rule.name
 
 
 def test_exemption_ledger_has_reasons():

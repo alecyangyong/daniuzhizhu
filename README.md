@@ -41,7 +41,7 @@ python -m pytest tests/
 # 扫描全部脚本
 python -m guard.cli --all
 
-# 文档一致性闸门（A~I 9 维 + 25 类注入自检）
+# 文档一致性闸门（A~J 10 维 + 28 类注入自检）
 python scripts/verify-skill-doc.py
 python scripts/verify-skill-doc.py --selftest
 ```
@@ -111,12 +111,15 @@ assert g.finish()
 |---|---|---|---|
 | 1 | `check-regex.py` 只扫赋值常量，漏检 `re.compile()` | 补 AST Call 分支 | 注入 `re.compile('民营\|')` → 变红，exit 1 |
 | 2 | `register-archive-kind.py` 把注释当真代码 | 加 `strip_js_comments()`，4 处扫描全改 | 注入注释档位 → 被剔除 |
-| 3 | `verify-skill-doc.py` 硬编码旧 skill 名，迁移后红灯 | name 改与目录名自洽；A5/B3 兼容变体 | 9 维全绿 + 25/25 注入通过 |
+| 3 | `verify-skill-doc.py` 硬编码旧 skill 名，迁移后红灯 | name 改与目录名自洽；A5/B3 兼容变体 | 10 维全绿 + 28/28 注入通过 |
 | 4 | 抓取器写 `name`，下游读 `poi_name` | normPoi 同时写两套字段 | G02 规则 + 扫描 |
 | 5 | 归属校验用全码严格比较，误删邻码 | 改前 4 位（市级）比较 | 代码注释 + 闸门 |
 | 6 | 抓取全失败仍 exit(0) | 全失败 exit(2)、错误率>50% exit(3) | G11 规则自测 |
 | 7 | `build-national-leisure-excel.py` 的 `_new_sheet` 用未定义的 `ws2` | 改为参数 `s` | py_compile 通过 |
-| 8 | 文档 A5/B3 因排版变体假红 | 兼容「步骤 6 / 第 6 步 / ⑥」；glob 搜技能根 | 9 维全绿 |
+| 8 | 文档 A5/B3 因排版变体假红 | 兼容「步骤 6 / 第 6 步 / ⑥」；glob 搜技能根 | 10 维全绿 |
+| 9 | CI 装浮动版本 ruff/mypy → ruff 0.17.6 默认 select 变宽，凭空 41 条错误，CI 三次全红而本地全绿 | pyproject 显式锁 `[tool.ruff.lint] select`；CI 钉 `pytest==9.2.0 ruff==0.17.6 mypy==2.4.1`；I4 加 pip 钉版本断言 | 注入「pip 退回浮动版本」→ I4 变红 |
+| 10 | `RULES` 往函数对象挂 `BAD_SAMPLE/WHY` → mypy 2.x 报 34 条 attr-defined | 改 `Rule` dataclass 显式字段 | mypy 归零，11/11 自测仍通过 |
+| 11 | SKILL.md 写 2.2.0、pyproject 与 `guard/__init__` 仍 2.1.0，A~I 无一维管版本号 | 新增 J 维「版本号三处自洽」 | 注入 pyproject 版本 → J2 变红 |
 
 ## 合规边界
 

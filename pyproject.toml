@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "daniuzhizhu"
-version = "2.1.0"
+version = "2.2.1"
 description = "全国 POI 抓取与验数闸门：把每一次「假绿」做成可执行断言"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,6 +36,19 @@ filterwarnings = ["error::DeprecationWarning"]
 line-length = 110
 target-version = "py310"
 
+# ★ 显式锁规则集（2026-12-06 实测踩到）：
+#   ruff 0.17.6 的内置默认 select 已从 E4/E7/E9/F 扩到含 UP/SIM/RUF/I 等，
+#   未锁规则集时 `pip install -U ruff` 一升级就凭空多 41 条错误 → CI 假红。
+#   判据必须钉死，工具升级不许改判据。
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
 [tool.mypy]
 python_version = "3.10"
 warn_unused_ignores = true
+
+# ★ openpyxl 无官方 stub（types-openpyxl 不在 CI 安装清单里）。
+#   不加 override 会报 import-untyped，闸门 mypy 步骤永远红。
+[[tool.mypy.overrides]]
+module = ["openpyxl.*"]
+ignore_missing_imports = true

@@ -2,6 +2,10 @@
 
 每条规则实现为 check_xxx(path, tree, src) -> list[Finding]。
 每条规则自带 BAD_SAMPLE / GOOD_SAMPLE 供反向自测（test_guard.py 自动收集）。
+
+★ v2.2.1：规则元数据从「往函数对象挂属性」改为 Rule dataclass 承载。
+  原因：mypy 2.x 不认 `check_xxx.BAD_SAMPLE = ...` 这种动态属性，
+  一次报 34 条 attr-defined，闸门 CI 直接红。改成显式字段后类型可查。
 """
 from __future__ import annotations
 
@@ -26,6 +30,28 @@ class Finding:
         return "[%s] %s:%d %s\n      修法: %s" % (
             self.rule, self.file, self.line, self.message, self.fix
         )
+
+
+@dataclass(frozen=True)
+class Rule:
+    """一条闸门规则 = 检查函数 + 反向自测样本 + 存在理由。
+
+    字段名保持大写（与历史 `rule.BAD_SAMPLE` 访问口径一致，
+    也让 verify-skill-doc.py 的 I5 断言能继续在源码里找到 BAD_SAMPLE）。
+    """
+    name: str
+    fn: RuleFn
+    BAD_SAMPLE: str
+    GOOD_SAMPLE: str
+    WHY: str
+    SAMPLE_PATH: str = ""
+
+    def __call__(self, path: str, tree: ast.AST, src: str) -> list[Finding]:
+        return self.fn(path, tree, src)
+
+    @property
+    def is_js(self) -> bool:
+        return self.SAMPLE_PATH.endswith((".js", ".jsx", ".ts"))
 
 
 # ---------------------------------------------------------------------------
@@ -62,10 +88,6 @@ def check_excel_chunk_header(path: str, tree: ast.AST, src: str) -> list[Finding
     return out
 
 
-check_excel_chunk_header.BAD_SAMPLE = "XLSX_MAX_ROWS = 1048576\nCHUNK = 1048576\n"
-check_excel_chunk_header.GOOD_SAMPLE = "XLSX_MAX_ROWS = 1048576\nCHUNK = XLSX_MAX_ROWS - 1\n"
-check_excel_chunk_header.WHY = "Excel 单 Sheet 上限 1,048,576 行含表头，按数据行切会吞末条且不报错"
-
 
 # ---------------------------------------------------------------------------
 # G02 · 字段名兜底（抓取器写 poi_name，Excel 脚本习惯读 name）
@@ -89,10 +111,6 @@ def check_field_fallback(path: str, tree: ast.AST, src: str) -> list[Finding]:
     return out
 
 
-check_field_fallback.BAD_SAMPLE = "def f(r):\n    return r['poi_name']\n"
-check_field_fallback.GOOD_SAMPLE = "def f(r):\n    return r.get('poi_name') or r.get('name')\n"
-check_field_fallback.WHY = "字段名不匹配不报错，只是整列空——典型假绿"
-
 
 # ---------------------------------------------------------------------------
 # G03 · 校验正则必须白名单枚举，不许宽通配 + 后缀
@@ -111,10 +129,6 @@ def check_whitelist_regex(path: str, tree: ast.AST, src: str) -> list[Finding]:
                                "字段名校验用了 [a-z]+\\d{N} 宽通配，废弃口径（keyword1 等）会被放行", G03_FIX))
     return out
 
-
-check_whitelist_regex.BAD_SAMPLE = "FIELD_RE = re.compile(r'^[a-z]+\\d{1,3}$')\n"
-check_whitelist_regex.GOOD_SAMPLE = "FIELD_PREFIX = ('thing', 'thing_INSTANCE')\n"
-check_whitelist_regex.WHY = "keyword1 老模板口径被宽通配放行，闸门全绿但接口必拒"
 
 
 # ---------------------------------------------------------------------------
@@ -145,10 +159,6 @@ def check_no_hardcoded_total(path: str, tree: ast.AST, src: str) -> list[Finding
                                        "断言写死业务数字 %d；业务一变就假红，或被人随手改成新数字" % v, G04_FIX))
     return out
 
-
-check_no_hardcoded_total.BAD_SAMPLE = "def ck(name, cond):\n    pass\nck('total', len(data) == 2677)\n"
-check_no_hardcoded_total.GOOD_SAMPLE = "def ck(name, cond):\n    pass\nck('total', len(data) == INTENDED_N)\n"
-check_no_hardcoded_total.WHY = "写死数字只有假红或被篡改两种结局"
 
 
 # ---------------------------------------------------------------------------
@@ -188,10 +198,6 @@ def check_workbook_write_only(path: str, tree: ast.AST, src: str) -> list[Findin
     return out
 
 
-check_workbook_write_only.BAD_SAMPLE = "from openpyxl import Workbook\nwb = Workbook()\n"
-check_workbook_write_only.GOOD_SAMPLE = "from openpyxl import Workbook\nwb = Workbook(write_only=True)\n"
-check_workbook_write_only.WHY = "普通模式百万行 15 分钟写不完，write_only 2-3 分钟"
-
 
 # ---------------------------------------------------------------------------
 # G06 · 分片视图序号必须全局连续
@@ -214,10 +220,6 @@ def check_shard_seq_offset(path: str, tree: ast.AST, src: str) -> list[Finding]:
                 break
     return out
 
-
-check_shard_seq_offset.BAD_SAMPLE = "for i, row in enumerate(shard):\n    seq = i + 1\n"
-check_shard_seq_offset.GOOD_SAMPLE = "for i, row in enumerate(shard, start=lo):\n    seq = i + 1\n"
-check_shard_seq_offset.WHY = "跨文件序号不连续，按序号定位行会指错"
 
 
 # ---------------------------------------------------------------------------
@@ -246,10 +248,6 @@ def check_formula_escape(path: str, tree: ast.AST, src: str) -> list[Finding]:
     return out
 
 
-check_formula_escape.BAD_SAMPLE = "ws.append([r.get('name')])\n"
-check_formula_escape.GOOD_SAMPLE = "def _safe(v):\n    return \"'\" + v if v[:1] in ('=', '+', '-', '@') else v\nws.append([_safe(r.get('name'))])\n"
-check_formula_escape.WHY = "公式注入会让 Excel 执行单元格内容"
-
 
 # ---------------------------------------------------------------------------
 # G08 · 判据不许在消费方另写一份（必须 import 唯一真源）
@@ -273,10 +271,6 @@ def check_single_source_of_truth(path: str, tree: ast.AST, src: str) -> list[Fin
                                "消费方自己定义判据 %s；清洗层与闸门各写一份 → 一起漏一起绿" % name, G08_FIX))
     return out
 
-
-check_single_source_of_truth.BAD_SAMPLE = "POLICE_WORD = re.compile('交警|巡警')\n"
-check_single_source_of_truth.GOOD_SAMPLE = "from kinds.gov_rules import is_police\n"
-check_single_source_of_truth.WHY = "缩写词表两边各一份，全称形态一起漏 → 假绿 1850 条"
 
 
 # ---------------------------------------------------------------------------
@@ -304,10 +298,6 @@ def check_regex_empty_match(path: str, tree: ast.AST, src: str) -> list[Finding]
             pass
     return out
 
-
-check_regex_empty_match.BAD_SAMPLE = "PAT = r'民营|私立|华康|'\n"
-check_regex_empty_match.GOOD_SAMPLE = "PAT = r'民营|私立|华康'\n"
-check_regex_empty_match.WHY = "末尾多一个 | 会匹配空串，76029 条医院全被标民营"
 
 
 # ---------------------------------------------------------------------------
@@ -337,10 +327,6 @@ def check_strip_comments(path: str, tree: ast.AST, src: str) -> list[Finding]:
     return out
 
 
-check_strip_comments.BAD_SAMPLE = "import re\ndef f(src):\n    return re.findall(r'(\\w+):', src)\n"
-check_strip_comments.GOOD_SAMPLE = "import re\ndef strip_js_comments(src):\n    return src\ndef f(src):\n    return re.findall(r'(\\w+):', strip_js_comments(src))\n"
-check_strip_comments.WHY = "注释掉的档位被当成已注册，闸门全绿但线上接口报未知档案类型"
-
 
 # ---------------------------------------------------------------------------
 # G11 · 抓取/批处理脚本全失败不能 exit(0)
@@ -363,27 +349,90 @@ def check_no_silent_all_fail(path: str, tree: ast.AST, src: str) -> list[Finding
     return out
 
 
-check_no_silent_all_fail.BAD_SAMPLE = "const total = 0;\nconsole.log('done');\nprocess.exit(0);\n"
-check_no_silent_all_fail.GOOD_SAMPLE = "const total = 0;\nconsole.log('done');\nif (total === 0) process.exit(2);\nprocess.exit(0);\n"
-check_no_silent_all_fail.WHY = "抓取全挂但退出码 0，日志还写「完成」——静默交付空表"
-check_no_silent_all_fail.SAMPLE_PATH = "fetch-test.js"  # JS 规则，不走 ast.parse
-
-
 # ---------------------------------------------------------------------------
 # 规则注册与汇总闸门
 # ---------------------------------------------------------------------------
-RULES: list[tuple[str, RuleFn]] = [
-    ("G01_EXCEL_CHUNK_HEADER", check_excel_chunk_header),
-    ("G02_FIELD_FALLBACK", check_field_fallback),
-    ("G03_WHITELIST_REGEX", check_whitelist_regex),
-    ("G04_NO_HARDCODED_TOTAL", check_no_hardcoded_total),
-    ("G05_WRITE_ONLY", check_workbook_write_only),
-    ("G06_SHARD_SEQ_OFFSET", check_shard_seq_offset),
-    ("G07_FORMULA_ESCAPE", check_formula_escape),
-    ("G08_SINGLE_SOURCE", check_single_source_of_truth),
-    ("G09_REGEX_EMPTY", check_regex_empty_match),
-    ("G10_STRIP_COMMENTS", check_strip_comments),
-    ("G11_NO_SILENT_FAIL", check_no_silent_all_fail),
+RULES: list[Rule] = [
+    Rule(
+        "G01_EXCEL_CHUNK_HEADER", check_excel_chunk_header,
+        BAD_SAMPLE="XLSX_MAX_ROWS = 1048576\nCHUNK = 1048576\n",
+        GOOD_SAMPLE="XLSX_MAX_ROWS = 1048576\nCHUNK = XLSX_MAX_ROWS - 1\n",
+        WHY="Excel 单 Sheet 上限 1,048,576 行含表头，按数据行切会吞末条且不报错",
+    ),
+    Rule(
+        "G02_FIELD_FALLBACK", check_field_fallback,
+        BAD_SAMPLE="def f(r):\n    return r['poi_name']\n",
+        GOOD_SAMPLE="def f(r):\n    return r.get('poi_name') or r.get('name')\n",
+        WHY="字段名不匹配不报错，只是整列空——典型假绿",
+    ),
+    Rule(
+        "G03_WHITELIST_REGEX", check_whitelist_regex,
+        BAD_SAMPLE="FIELD_RE = re.compile(r'^[a-z]+\\d{1,3}$')\n",
+        GOOD_SAMPLE="FIELD_PREFIX = ('thing', 'thing_INSTANCE')\n",
+        WHY="keyword1 老模板口径被宽通配放行，闸门全绿但接口必拒",
+    ),
+    Rule(
+        "G04_NO_HARDCODED_TOTAL", check_no_hardcoded_total,
+        BAD_SAMPLE="def ck(name, cond):\n    pass\nck('total', len(data) == 2677)\n",
+        GOOD_SAMPLE="def ck(name, cond):\n    pass\nck('total', len(data) == INTENDED_N)\n",
+        WHY="写死数字只有假红或被篡改两种结局",
+    ),
+    Rule(
+        "G05_WRITE_ONLY", check_workbook_write_only,
+        BAD_SAMPLE="from openpyxl import Workbook\nwb = Workbook()\n",
+        GOOD_SAMPLE="from openpyxl import Workbook\nwb = Workbook(write_only=True)\n",
+        WHY="普通模式百万行 15 分钟写不完，write_only 2-3 分钟",
+    ),
+    Rule(
+        "G06_SHARD_SEQ_OFFSET", check_shard_seq_offset,
+        BAD_SAMPLE="for i, row in enumerate(shard):\n    seq = i + 1\n",
+        GOOD_SAMPLE="for i, row in enumerate(shard, start=lo):\n    seq = i + 1\n",
+        WHY="跨文件序号不连续，按序号定位行会指错",
+    ),
+    Rule(
+        "G07_FORMULA_ESCAPE", check_formula_escape,
+        BAD_SAMPLE="ws.append([r.get('name')])\n",
+        GOOD_SAMPLE=(
+            "def _safe(v):\n"
+            "    return \"'\" + v if v[:1] in ('=', '+', '-', '@') else v\n"
+            "ws.append([_safe(r.get('name'))])\n"
+        ),
+        WHY="公式注入会让 Excel 执行单元格内容",
+    ),
+    Rule(
+        "G08_SINGLE_SOURCE", check_single_source_of_truth,
+        BAD_SAMPLE="POLICE_WORD = re.compile('交警|巡警')\n",
+        GOOD_SAMPLE="from kinds.gov_rules import is_police\n",
+        WHY="缩写词表两边各一份，全称形态一起漏 → 假绿 1850 条",
+    ),
+    Rule(
+        "G09_REGEX_EMPTY", check_regex_empty_match,
+        BAD_SAMPLE="PAT = r'民营|私立|华康|'\n",
+        GOOD_SAMPLE="PAT = r'民营|私立|华康'\n",
+        WHY="末尾多一个 | 会匹配空串，76029 条医院全被标民营",
+    ),
+    Rule(
+        "G10_STRIP_COMMENTS", check_strip_comments,
+        BAD_SAMPLE="import re\ndef f(src):\n    return re.findall(r'(\\w+):', src)\n",
+        GOOD_SAMPLE=(
+            "import re\n"
+            "def strip_js_comments(src):\n"
+            "    return src\n"
+            "def f(src):\n"
+            "    return re.findall(r'(\\w+):', strip_js_comments(src))\n"
+        ),
+        WHY="注释掉的档位被当成已注册，闸门全绿但线上接口报未知档案类型",
+    ),
+    Rule(
+        "G11_NO_SILENT_FAIL", check_no_silent_all_fail,
+        BAD_SAMPLE="const total = 0;\nconsole.log('done');\nprocess.exit(0);\n",
+        GOOD_SAMPLE=(
+            "const total = 0;\nconsole.log('done');\n"
+            "if (total === 0) process.exit(2);\nprocess.exit(0);\n"
+        ),
+        WHY="抓取全挂但退出码 0，日志还写「完成」——静默交付空表",
+        SAMPLE_PATH="fetch-test.js",  # JS 规则，不走 ast.parse
+    ),
 ]
 
 
@@ -397,17 +446,18 @@ def run_all(files: Iterable[str | Path]) -> list[Finding]:
         except (OSError, UnicodeDecodeError):
             continue
         is_js = p.suffix in {".js", ".jsx", ".ts"}
+        tree: ast.AST
         if is_js:
-            tree = None
+            tree = ast.Module(body=[], type_ignores=[])
         else:
             try:
                 tree = ast.parse(src)
             except SyntaxError:
                 continue
-        for _name, rule in RULES:
-            if is_js and not getattr(rule, "SAMPLE_PATH", "").endswith(".js"):
+        for rule in RULES:
+            if is_js and not rule.is_js:
                 continue  # Python 规则不扫 JS 文件
-            if not is_js and getattr(rule, "SAMPLE_PATH", "").endswith(".js"):
+            if not is_js and rule.is_js:
                 continue  # JS 规则不扫 Python 文件
             findings.extend(rule(str(p), tree, src))
     return findings
@@ -416,21 +466,19 @@ def run_all(files: Iterable[str | Path]) -> list[Finding]:
 def self_check() -> list[str]:
     """每条规则喂 BAD_SAMPLE 必须红、GOOD_SAMPLE 必须绿。返回失败说明。"""
     fails: list[str] = []
-    for name, rule in RULES:
-        bad = getattr(rule, "BAD_SAMPLE", None)
-        good = getattr(rule, "GOOD_SAMPLE", None)
-        if bad is None or good is None:
-            fails.append("%s 缺少反向自测样本" % name)
+    for rule in RULES:
+        bad = rule.BAD_SAMPLE
+        good = rule.GOOD_SAMPLE
+        if not bad or not good:
+            fails.append("%s 缺少反向自测样本" % rule.name)
             continue
-        sample_path = getattr(rule, "SAMPLE_PATH", "<self-test>")
-        if sample_path.endswith((".js", ".jsx", ".ts")):
-            btree = gtree = None
-            bp = gp = sample_path
+        sample_path = rule.SAMPLE_PATH or "<self-test>"
+        if rule.is_js:
+            btree = gtree = ast.Module(body=[], type_ignores=[])
         else:
             btree, gtree = ast.parse(bad), ast.parse(good)
-            bp = gp = sample_path
-        if not rule(bp, btree, bad):
-            fails.append("%s 反向自测失效：BAD_SAMPLE 没变红" % name)
-        if rule(gp, gtree, good):
-            fails.append("%s 反向自测失效：GOOD_SAMPLE 误报" % name)
+        if not rule(sample_path, btree, bad):
+            fails.append("%s 反向自测失效：BAD_SAMPLE 没变红" % rule.name)
+        if rule(sample_path, gtree, good):
+            fails.append("%s 反向自测失效：GOOD_SAMPLE 误报" % rule.name)
     return fails

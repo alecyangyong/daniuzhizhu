@@ -24,7 +24,9 @@ jobs:
         run: |
           python -m pip install -U pip
           python -m pip install -e ".[all]"
-          python -m pip install pytest ruff mypy
+          # ★ 工具必须钉版本（I4 维度强制）：不钉版本时 ruff/mypy 一升级就改判据，
+          #   2026-12-05 实测 ruff 0.17.6 默认 select 变宽 → 凭空多 41 条错误 → CI 假红。
+          python -m pip install pytest==9.2.0 ruff==0.17.6 mypy==2.4.1
 
       # ★ 各检查独立跑完，不在第一个失败处中断 —— 否则后面的盲区看不见。
       - name: guard self-test
