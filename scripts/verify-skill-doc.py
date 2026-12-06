@@ -53,6 +53,21 @@ def read(p):
     return s.replace('\r\n', '\n').replace('\r', '\n')
 
 
+def _force_utf8_stdout():
+    """★ Windows CI 的 stdout 是 cp1252，本脚本满屏中文 →
+    UnicodeEncodeError → 进程 exit 1（2026-12-06 实测：guard/scan 两 gate 红，
+    pytest/ruff/mypy 输出纯 ASCII 所以没事，极具迷惑性）。
+    errors="backslashreplace" 兜底：编不出也绝不因打印而崩。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding='utf-8', errors='backslashreplace')
+        except (ValueError, OSError):
+            pass
+
+
 def load_module(name, path):
     """按文件路径加载 .py（文件名带连字符时 import 语句不可用）。"""
     spec = importlib.util.spec_from_file_location(name, path)
@@ -188,6 +203,12 @@ def collect():
     if os.path.isdir(tests_dir):
         d['test_files'] = [x for x in os.listdir(tests_dir)
                            if x.startswith('test_') and x.endswith('.py')]
+
+    # ★ I4d 用：打印中文的脚本源码（注入自检要能改它，所以必须走 d 而不是直接读盘）
+    d['utf8_scripts'] = {}
+    for rel in ('guard/cli.py', 'scripts/ci-ok.py', 'scripts/verify-skill-doc.py'):
+        p = os.path.join(SKILL_DIR, rel.replace('/', os.sep))
+        d['utf8_scripts'][rel] = read(p) if os.path.exists(p) else None
 
     # ★ J 维度：版本号三处必须相等（SKILL.md / pyproject.toml / guard/__init__.py）
     #   2026-12-06 实测：SKILL.md 写 2.2.0，pyproject 与 __init__ 仍是 2.1.0，
@@ -453,6 +474,16 @@ def check(d):
                  '→ 判据挪进 scripts/ci-ok.py')
     if 'scripts/ci-ok.py' not in ci:
         f.append('I4 ★CI：汇总闸门未调用 scripts/ci-ok.py（判据须与 shell 解耦）')
+    # ★ I4d 打印中文的脚本必须显式把 stdout 重配成 UTF-8（2026-12-06 实测）：
+    #   Windows CI runner 的 stdout 是 cp1252 → UnicodeEncodeError → exit 1。
+    #   现象：guard/scan 两 gate 红，pytest/ruff/mypy 输出纯 ASCII 所以没事，
+    #   而本地 Windows（GBK 控制台）跑是绿的 —— 只有 CI 红，极难定位。
+    for rel, src_py in (d.get('utf8_scripts') or {}).items():
+        if src_py is None:
+            continue
+        if '_force_utf8_stdout' not in src_py:
+            f.append('I4 ★CI：%s 打印中文但未调 _force_utf8_stdout()'
+                     '（Windows CI 的 cp1252 stdout 会 UnicodeEncodeError）' % rel)
 
     # I5 测试规模 + 对抗样本
     if len(d.get('test_files', [])) < 2:
@@ -562,6 +593,10 @@ INJECTIONS = [
      lambda x: x.__setitem__('ci_yml', x['ci_yml'].replace(
          'run: python scripts/ci-ok.py',
          "run: |\n          python - <<'PY'\n          print('x')\n          PY")), 'I4'),
+    ('cli.py 去掉 UTF-8 重配',
+     lambda x: x['utf8_scripts'].__setitem__(
+         'guard/cli.py', x['utf8_scripts']['guard/cli.py'].replace(
+             '_force_utf8_stdout', '_removed')), 'I4'),
     ('删掉对抗测试声明',
      lambda x: x.__setitem__('evidence_md', x['evidence_md'].replace('对抗测试', '常规校验')), 'I5'),
     ('删掉实际执行策略声明',
@@ -620,6 +655,7 @@ def selftest():
 
 
 def main():
+    _force_utf8_stdout()
     ap = argparse.ArgumentParser()
     ap.add_argument('--selftest', action='store_true')
     ap.add_argument('--json', action='store_true')

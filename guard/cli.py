@@ -17,6 +17,26 @@ from .checker import RULES, run_all, self_check
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _force_utf8_stdout() -> None:
+    """★ stdout 强制 UTF-8（2026-12-06 实测踩到）。
+
+    Windows CI runner 的 stdout 默认是 cp1252，本 CLI 打印中文 →
+    UnicodeEncodeError → 进程 exit 1 → guard / scan 两个 gate 红，
+    而 pytest / ruff / mypy 输出纯 ASCII 所以没事。
+    现象极具迷惑性：本地 Windows（GBK 控制台）跑是绿的，只有 CI 红。
+
+    errors="backslashreplace" 兜底：万一还是编不出，也绝不因打印而崩。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (ValueError, OSError):
+            pass
+
+
 def _collect(dirs: list[str]) -> list[str]:
     files: list[str] = []
     for d in dirs:
@@ -31,6 +51,7 @@ def _collect(dirs: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _force_utf8_stdout()
     ap = argparse.ArgumentParser(description="daniuzhizhu 架构闸门")
     ap.add_argument("files", nargs="*", help="要检查的 .py 文件")
     ap.add_argument("--dir", action="append", default=[], help="检查目录（可多次）")

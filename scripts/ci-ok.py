@@ -21,7 +21,21 @@ import sys
 GATES = ("guard", "scan", "pytest", "ruff", "mypy")
 
 
+def _force_utf8_stdout() -> None:
+    """★ Windows CI 的 stdout 是 cp1252，打印中文会 UnicodeEncodeError → exit 1。
+    errors="backslashreplace" 兜底：编不出也绝不因打印而崩。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (ValueError, OSError):
+            pass
+
+
 def main() -> int:
+    _force_utf8_stdout()
     results = {k: os.environ.get("STEP_" + k.upper(), "") for k in GATES}
     # 空值表示该步被跳过（未执行）——不算通过，也不算失败，单独点名
     skipped = [k for k, v in results.items() if not v]
